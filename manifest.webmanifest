@@ -1,0 +1,26 @@
+{
+  "name": "THƯ VIỆN Y - DƯỢC — BS. Dương Tường An · BS. Nguyễn Thị Mỹ Duyên",
+  "short_name": "THƯ VIỆN Y - DƯỢC",
+  "description": "Thư viện Y khoa & Dược lâm sàng chuẩn thực chứng (1,641 bài giảng · 24 chuyên khoa · 52 thang điểm lâm sàng · 2,464 biệt dược · 4,221 thuật ngữ Anh – Việt).",
+  "start_url": "./index.html",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#FAF8F3",
+  "theme_color": "#FFFFFF",
+  "lang": "vi",
+  "icons": [
+    {
+      "src": "icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any maskable"
+    }
+  ]
+}
