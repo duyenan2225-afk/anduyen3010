@@ -3715,6 +3715,13 @@ document.addEventListener('keydown', (e) => {
           max-width: 94vw; max-height: 82vh; object-fit: contain;
           background: #0F172A; border-radius: 8px; display: block;
         }
+        .v6-lb-close {
+          position: fixed; top: max(14px, env(safe-area-inset-top)); right: 14px; z-index: 1000001;
+          width: 40px; height: 40px; border-radius: 999px; border: 1.5px solid rgba(255,255,255,0.35);
+          background: rgba(15, 23, 42, 0.82); color: #FFFFFF; font-size: 18px; font-weight: 700;
+          display: flex; align-items: center; justify-content: center; cursor: pointer;
+          box-shadow: 0 6px 20px rgba(0,0,0,0.4); backdrop-filter: blur(8px);
+        }
         .v6-lb-cap {
           margin-top: 8px; font-size: 13px; color: #334155; text-align: center;
           max-width: 90vw; line-height: 1.45; font-family: -apple-system, BlinkMacSystemFont, "Inter", sans-serif;
@@ -3727,7 +3734,7 @@ document.addEventListener('keydown', (e) => {
       lb = hostDoc.createElement('div');
       lb.id = 'v6-lightbox';
       lb.className = 'v6-lightbox';
-      lb.innerHTML = '<div class="v6-lightbox-inner"><div class="v6-lightbox-slot"></div></div>';
+      lb.innerHTML = '<button type="button" class="v6-lb-close" aria-label="Đóng">✕</button><div class="v6-lightbox-inner"><div class="v6-lightbox-slot"></div></div>';
       const inner = lb.querySelector('.v6-lightbox-inner');
       const slot = lb.querySelector('.v6-lightbox-slot');
       const st = { tx: 0, ty: 0, sc: 1, rot: 0, vbW: 800, vbH: 500, isSvg: false, dragging: false, sx: 0, sy: 0, stx: 0, sty: 0, pinchDist: 0, pinchSc: 1, lastTap: 0, moved: false };
@@ -3766,7 +3773,108 @@ document.addEventListener('keydown', (e) => {
       }
       lb._openSvg = function(svg) {
         slot.innerHTML = '';
+        const srcDoc = svg.ownerDocument || document;
+        const srcWin = srcDoc.defaultView || window;
         const clone = hostDoc.importNode(svg, true);
+        try {
+          // 1. Copy all CSS custom properties (--*) from source iframe root & svg onto clone
+          const rootCs = srcWin.getComputedStyle(srcDoc.documentElement);
+          for (let i = 0; i < rootCs.length; i++) {
+            const prop = rootCs[i];
+            if (prop && prop.startsWith('--')) {
+              const val = rootCs.getPropertyValue(prop);
+              if (val) clone.style.setProperty(prop, val);
+            }
+          }
+          // 2. Inline resolved computed SVG presentation styles from live iframe elements
+          const origList = [svg].concat(Array.from(svg.querySelectorAll('*')));
+          const cloneList = [clone].concat(Array.from(clone.querySelectorAll('*')));
+          const uid = 'lb' + Date.now().toString(36) + '_';
+          const idMap = new Map();
+          cloneList.forEach(el => {
+            const oid = el.getAttribute && el.getAttribute('id');
+            if (oid) {
+              const nid = uid + oid;
+              idMap.set(oid, nid);
+              el.setAttribute('id', nid);
+            }
+          });
+          const ensureDefs = () => {
+            let df = clone.querySelector('defs');
+            if (!df) {
+              df = hostDoc.createElementNS('http://www.w3.org/2000/svg', 'defs');
+              clone.insertBefore(df, clone.firstChild);
+            }
+            return df;
+          };
+          const fixUrlRef = (val) => {
+            if (!val || val.indexOf('url(') === -1) return val;
+            return val.replace(/url\((['"]?)#([^)'"]+)\)/g, (m, q, refId) => {
+              if (idMap.has(refId)) return 'url(#' + idMap.get(refId) + ')';
+              const ext = srcDoc.getElementById(refId);
+              if (ext) {
+                const extClone = hostDoc.importNode(ext, true);
+                const nid = uid + refId;
+                extClone.setAttribute('id', nid);
+                idMap.set(refId, nid);
+                ensureDefs().appendChild(extClone);
+                return 'url(#' + nid + ')';
+              }
+              return m;
+            });
+          };
+          const SVG_STYLE_PROPS = [
+            ['fill', 'fill'], ['stroke', 'stroke'], ['stroke-width', 'strokeWidth'],
+            ['fill-opacity', 'fillOpacity'], ['stroke-opacity', 'strokeOpacity'],
+            ['stroke-dasharray', 'strokeDasharray'], ['stroke-linecap', 'strokeLinecap'],
+            ['stroke-linejoin', 'strokeLinejoin'], ['opacity', 'opacity'],
+            ['stop-color', 'stopColor'], ['stop-opacity', 'stopOpacity'],
+            ['font-family', 'fontFamily'], ['font-size', 'fontSize'],
+            ['font-weight', 'fontWeight'], ['font-style', 'fontStyle'],
+            ['text-anchor', 'textAnchor'], ['dominant-baseline', 'dominantBaseline'],
+            ['marker-end', 'markerEnd'], ['marker-start', 'markerStart']
+          ];
+          for (let i = 0; i < origList.length && i < cloneList.length; i++) {
+            const oEl = origList[i];
+            const cEl = cloneList[i];
+            const tag = (oEl.tagName || '').toLowerCase();
+            if (tag === 'defs' || tag === 'style' || tag === 'lineargradient' || tag === 'radialgradient' || tag === 'clippath' || tag === 'marker' || tag === 'filter') continue;
+            const cs = srcWin.getComputedStyle(oEl);
+            if (!cs) continue;
+            if (i === 0) {
+              const bg = cs.backgroundColor;
+              cEl.style.background = (bg && bg !== 'rgba(0, 0, 0, 0)' && bg !== 'transparent') ? bg : '#FFFFFF';
+              const bd = cs.border;
+              if (bd) cEl.style.border = bd;
+              continue;
+            }
+            for (let p = 0; p < SVG_STYLE_PROPS.length; p++) {
+              const attr = SVG_STYLE_PROPS[p][0];
+              const jsProp = SVG_STYLE_PROPS[p][1];
+              let v = cs[jsProp];
+              if (!v) continue;
+              if (v.indexOf('url(') !== -1) {
+                // Preserve original url(#id) rewritten to namespaced id
+                const rawAttr = oEl.getAttribute(attr) || oEl.style[jsProp] || '';
+                const fixed = fixUrlRef(rawAttr || v);
+                cEl.style[jsProp] = fixed;
+                if (attr === 'fill' || attr === 'stroke' || attr === 'marker-end' || attr === 'marker-start') cEl.setAttribute(attr, fixed);
+                continue;
+              }
+              if (attr === 'fill' || attr === 'stroke') {
+                cEl.style[jsProp] = v;
+                cEl.setAttribute(attr, v);
+              } else if (attr === 'stop-color' || attr === 'stop-opacity' || attr === 'font-family' || attr === 'font-size' || attr === 'font-weight' || attr === 'opacity' || attr === 'fill-opacity' || attr === 'stroke-opacity' || attr === 'stroke-width') {
+                cEl.style[jsProp] = v;
+              }
+            }
+            // Rewrite any remaining url(#...) attributes like clip-path / filter
+            ['clip-path', 'filter', 'mask'].forEach(a => {
+              const av = cEl.getAttribute && cEl.getAttribute(a);
+              if (av && av.indexOf('url(') !== -1) cEl.setAttribute(a, fixUrlRef(av));
+            });
+          }
+        } catch (e) {}
         const vb = (svg.getAttribute('viewBox') || '0 0 800 500').trim().split(/[\s,]+/).map(Number);
         st.vbW = (vb.length === 4 && vb[2] > 0) ? vb[2] : 800;
         st.vbH = (vb.length === 4 && vb[3] > 0) ? vb[3] : 500;
@@ -3780,6 +3888,8 @@ document.addEventListener('keydown', (e) => {
         applyTf();
       };
 
+      const closeBtn = lb.querySelector('.v6-lb-close');
+      if (closeBtn) closeBtn.addEventListener('click', (e) => { e.stopPropagation(); closeLb(); });
       inner.addEventListener('click', (e) => {
         if (!st.moved && (e.target === lb || e.target === inner)) closeLb();
       });
